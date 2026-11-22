@@ -131,6 +131,26 @@ def test_get_daily_close_raises_on_no_data_row(monkeypatch):
         avs.get_daily_close("BOGUS")
 
 
+@pytest.mark.unit
+def test_get_daily_close_row_returns_the_latest_rows_date_and_close(monkeypatch):
+    # multi Trading TODOS #281: the caller needs the row's date to reject a
+    # previous-session close during the live session.
+    body = (
+        "timestamp,open,high,low,close,volume\r\n"
+        "2026-08-31,319.5400,321.2350,312.8000,316.8500,41209669\r\n"
+        "2026-08-28,316.8450,322.3700,315.4504,319.7000,38649398\r\n"
+    )
+    monkeypatch.setattr(av.requests, "get", _patched_get(body))
+    assert avs.get_daily_close_row("AAPL") == ("2026-08-31", 316.85)
+
+
+@pytest.mark.unit
+def test_get_daily_close_row_raises_on_no_data_row(monkeypatch):
+    monkeypatch.setattr(av.requests, "get", _patched_get("timestamp,open,high,low,close,volume\r\n"))
+    with pytest.raises(ValueError, match="no data"):
+        avs.get_daily_close_row("BOGUS")
+
+
 _FUNDAMENTALS_JSON = json.dumps({
     "symbol": "AAPL",
     "annualReports": [

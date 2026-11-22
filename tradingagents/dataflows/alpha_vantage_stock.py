@@ -62,6 +62,15 @@ def get_daily_close(symbol: str) -> float:
         AlphaVantageRateLimitError / AlphaVantageNotEntitledError /
         AlphaVantageNotConfiguredError: propagated from ``_make_api_request``.
     """
+    return get_daily_close_row(symbol)[1]
+
+
+def get_daily_close_row(symbol: str) -> tuple[str, float]:
+    """``(date, close)`` of the most recent TIME_SERIES_DAILY row, date as
+    ``YYYY-MM-DD``. Same request and errors as ``get_daily_close()``; the
+    date is what lets a caller tell an in-session bar from the previous
+    session's close (multi Trading TODOS #281: during the US session the
+    newest row can be yesterday's, which must not pass for a live price)."""
     response = _make_api_request(
         "TIME_SERIES_DAILY",
         {"symbol": symbol, "outputsize": "compact", "datatype": "csv"},
@@ -71,4 +80,4 @@ def get_daily_close(symbol: str) -> float:
     if len(lines) < 2:
         raise ValueError(f"Alpha Vantage TIME_SERIES_DAILY returned no data for {symbol!r}")
     fields = lines[1].split(",")
-    return float(fields[4])
+    return fields[0].strip(), float(fields[4])
