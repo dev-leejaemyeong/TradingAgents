@@ -109,21 +109,22 @@ def _resolve_series_id(indicator: str) -> str:
     """Map a friendly alias to a FRED series ID, or pass a raw ID through.
 
     Raises ``ValueError`` when the input is neither a known alias nor a plausible
-    series ID — typically a descriptive phrase the LLM passed instead (e.g.
-    "bank of japan rate"). FRED IDs are short and alphanumeric, so this rejects
-    it up front with guidance rather than letting it 400 the API.
+    series ID — typically a descriptive phrase or a made-up snake_case name the
+    LLM passed instead (e.g. "bank of japan rate", "core_cpi_yoy_change").
+    FRED's own rule is 25 or fewer alphanumeric characters (anything else is a
+    400 "Series IDs should be 25 or less alphanumeric characters"), so this
+    rejects it up front, and the message lists every alias so the LLM can call
+    again with a valid one in the same turn (multi Trading TODOS #291).
     """
     key = indicator.strip().lower().replace(" ", "_").replace("-", "_")
     if key in MACRO_SERIES:
         return MACRO_SERIES[key]
     candidate = indicator.strip().upper()
-    # FRED series IDs never contain whitespace and are short; reject anything
-    # else (a descriptive phrase the LLM passed) rather than 400ing the API.
-    if not candidate or len(candidate) > 30 or any(c.isspace() for c in candidate):
+    if not candidate or len(candidate) > 25 or not (candidate.isascii() and candidate.isalnum()):
         raise ValueError(
-            f"'{indicator}' is not a known macro alias or a valid FRED series ID. "
-            f"Use an alias (e.g. 'cpi', 'unemployment', '10y_treasury') or a raw "
-            f"FRED series ID (e.g. 'CPIAUCSL')."
+            f"'{indicator}' is not a known macro alias or a valid FRED series ID "
+            f"(FRED IDs are 25 or fewer letters/digits, e.g. 'CPIAUCSL'). "
+            f"Call again with one of these aliases: {', '.join(MACRO_SERIES)}."
         )
     return candidate
 
@@ -176,6 +177,8 @@ def get_macro_data(
     try:
         series_id = _resolve_series_id(indicator)
     except ValueError as e:
+        # Logged so the name the LLM asked for shows up in the run log (#291).
+        logger.warning("FRED indicator rejected before the API call: %r", indicator)
         return f"FRED: {e}"
 
     meta = _request("series", {"series_id": series_id}).get("seriess") or []

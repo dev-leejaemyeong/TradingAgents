@@ -74,6 +74,52 @@ class FredResolutionTests(unittest.TestCase):
         self.assertIn("FRED", out)
         self.assertIn("not a known macro alias", out)
 
+    # TODOS #291: FRED 400s anything that is not 25 or fewer alphanumeric
+    # characters ("Series IDs should be 25 or less alphanumeric characters").
+    # The LLM made up such names 5 times in 32 debates; reject them before the
+    # API call and hand back the alias list so it can retry in the same turn.
+
+    def test_names_fred_would_400_are_rejected(self):
+        for bad in (
+            "core_cpi_yoy",          # underscore, not an alias
+            "10Y.TREASURY",          # punctuation
+            "A" * 26,                # one past FRED's 25-character limit
+            "ÜNRATE",                # non-ASCII letter (str.isalnum() alone accepts it)
+            "",
+            "   ",
+        ):
+            with self.subTest(bad=bad), self.assertRaises(ValueError):
+                fred._resolve_series_id(bad)
+
+    def test_fred_valid_ids_still_pass_through(self):
+        # Exactly 25 alphanumeric characters is still a legal FRED ID.
+        self.assertEqual(fred._resolve_series_id("a" * 25), "A" * 25)
+        self.assertEqual(fred._resolve_series_id(" BAMLH0A0HYM2 "), "BAMLH0A0HYM2")
+
+    def test_aliases_with_separators_still_resolve(self):
+        # Every alias key contains only letters, digits and underscores; the
+        # alias lookup runs before the FRED-format check, so none is rejected.
+        for alias, series_id in fred.MACRO_SERIES.items():
+            with self.subTest(alias=alias):
+                self.assertEqual(fred._resolve_series_id(alias), series_id)
+                self.assertEqual(fred._resolve_series_id(alias.replace("_", " ")), series_id)
+
+    def test_rejection_lists_every_alias_logs_the_name_and_skips_the_api(self):
+        with mock.patch.object(fred, "_request") as request, \
+                self.assertLogs(fred.logger, level="WARNING") as logs:
+            out = fred.get_macro_data("core_cpi_yoy_change", "2026-11-25")
+        request.assert_not_called()
+        self.assertTrue(out.startswith("FRED: 'core_cpi_yoy_change' is not a known macro alias"))
+        self.assertIn("Call again with one of these aliases:", out)
+        for alias in fred.MACRO_SERIES:
+            self.assertIn(alias, out)
+        self.assertIn("'core_cpi_yoy_change'", logs.output[0])
+
+    def test_valid_indicator_logs_nothing_extra(self):
+        with mock.patch.object(fred, "_request", side_effect=_request_stub()), \
+                self.assertNoLogs(fred.logger, level="WARNING"):
+            fred.get_macro_data("unemployment", "2025-09-30", 365)
+
 
 @pytest.mark.unit
 class FredConfigTests(unittest.TestCase):
@@ -117,7 +163,7 @@ class FredFormattingTests(unittest.TestCase):
         # the run is not aborted over an optional macro lookup.
         no_series = {"seriess": []}
         with mock.patch.object(fred, "_request", side_effect=_request_stub(meta=no_series)):
-            out = fred.get_macro_data("totally_unknown_xyz", "2025-09-30", 30)
+            out = fred.get_macro_data("TOTALLYUNKNOWNXYZ", "2025-09-30", 30)
         self.assertIn("not found", out)
 
     def test_long_series_is_truncated_but_change_uses_full_range(self):
