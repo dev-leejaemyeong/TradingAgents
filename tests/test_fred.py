@@ -113,12 +113,24 @@ class FredResolutionTests(unittest.TestCase):
         self.assertIn("Call again with one of these aliases:", out)
         for alias in fred.MACRO_SERIES:
             self.assertIn(alias, out)
-        self.assertIn("'core_cpi_yoy_change'", logs.output[0])
+        self.assertEqual(len(logs.output), 1)
+        self.assertIn(
+            "FRED indicator requested: 'core_cpi_yoy_change' -> rejected before the API call",
+            logs.output[0],
+        )
 
-    def test_valid_indicator_logs_nothing_extra(self):
-        with mock.patch.object(fred, "_request", side_effect=_request_stub()), \
-                self.assertNoLogs(fred.logger, level="WARNING"):
-            fred.get_macro_data("unemployment", "2025-09-30", 365)
+    def test_accepted_request_logs_the_name_and_series_once(self):
+        # Alias and raw ID requests are logged too, so the log shows the full
+        # demand, not only the failures.
+        for indicator, series_id in (("unemployment", "UNRATE"), ("dcoilwtico", "DCOILWTICO")):
+            with self.subTest(indicator=indicator), \
+                    mock.patch.object(fred, "_request", side_effect=_request_stub()), \
+                    self.assertLogs(fred.logger, level="WARNING") as logs:
+                fred.get_macro_data(indicator, "2025-09-30", 365)
+            self.assertEqual(
+                logs.output,
+                [f"WARNING:{fred.logger.name}:FRED indicator requested: '{indicator}' -> {series_id}"],
+            )
 
 
 @pytest.mark.unit

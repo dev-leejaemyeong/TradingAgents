@@ -174,12 +174,16 @@ def get_macro_data(
     # Invalid LLM-supplied indicator: return guidance rather than raising, so a
     # bad argument doesn't abort the run (the routing layer also degrades macro
     # data, but a specific message is more useful to the analyst).
+    # Every requested name is logged, accepted or not, so the run log shows
+    # what the analyst actually asks FRED for (multi Trading TODOS #291 --
+    # is the alias list enough?). WARNING because the live runs configure no
+    # logging, so only the last-resort handler (WARNING and up) reaches the log.
     try:
         series_id = _resolve_series_id(indicator)
     except ValueError as e:
-        # Logged so the name the LLM asked for shows up in the run log (#291).
-        logger.warning("FRED indicator rejected before the API call: %r", indicator)
+        logger.warning("FRED indicator requested: %r -> rejected before the API call", indicator)
         return f"FRED: {e}"
+    logger.warning("FRED indicator requested: %r -> %s", indicator, series_id)
 
     meta = _request("series", {"series_id": series_id}).get("seriess") or []
     if not meta:
